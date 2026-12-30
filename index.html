@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css?v=rom-options">
-  <script type="module" src="./app.js?v=rom-options"></script>
+  <script type="module" src="./app.js?v=file-cache"></script>
 </head>
 <body>
   <header class="topbar">
@@ -46,7 +46,7 @@
     <section class="file-bar panel" id="file-bar" aria-labelledby="file-title">
       <span class="tile file-tile" data-icon="file"></span>
       <div class="file-copy">
-        <h2 id="file-title">Loading default ROM…</h2>
+        <h2 id="file-title">Loading workspace…</h2>
         <p id="file-description" aria-live="polite">You can also open your own Radical Red 4.1 ROM or in-game save.</p>
       </div>
       <div class="file-actions">
@@ -172,6 +172,8 @@
       <p>Save in-game, close the emulator, and open its <code>.sav</code> or <code>.srm</code> file. Export a copy and use it as the emulator’s battery save. Most emulators expect the save and ROM to share a filename before the extension. Keep the original save as a backup.</p>
       <h3>Find your items</h3>
       <p>Items go to the PC Item Box. In-game, use a PC with Item Storage to withdraw them. The box holds 30 stacks of up to 999 items each.</p>
+      <h3>Reopen your last file</h3>
+      <p>The editor keeps the last ROM or save you opened in this browser for 48 hours. Export your edits to keep a copy of your changes.</p>
     </div>
   </dialog>
 

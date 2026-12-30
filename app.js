@@ -2,6 +2,9 @@ import {
   DEFAULT_ROM_OPTIONS, ITEM_CAPACITY, MAX_QUANTITY, MAX_VIAL_CHARGES,
   exportGameFile, readGameFile, sameFlags, sameRomOptions
 } from './codec.mjs?v=rom-options';
+import { cacheOpenedFile, clearExpiredFile, readCachedFile } from './file-cache.mjs';
+
+const BUNDLED_ROM_VERSION = 'rom-options';
 
 const icons = {
   pokeball: '<circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/>',
@@ -78,6 +81,7 @@ const fallbackItems = [
 let game = null;
 let lastExport = null;
 let defaultRequest = null;
+let restoringFile = true;
 let fileBusy = false;
 let items = copyItems(demo.items);
 let flags = { ...demo.flags };
@@ -86,6 +90,7 @@ let itemCatalog = [];
 let catalogError = '';
 let itemById = new Map(fallbackItems.map(item => [item[0], item]));
 let statusTimer;
+let cacheExpiryTimer;
 
 function copyItems(list) {
   return list.map(item => ({ ...item }));
@@ -229,7 +234,7 @@ function renderFlags() {
 function refreshActions() {
   byId('reset-items').disabled = !inventoryChanged();
   byId('reset-workspace').disabled = !isDirty();
-  defaultRom.hidden = Boolean(game?.bundled || defaultRequest);
+  defaultRom.hidden = Boolean(game?.bundled || defaultRequest || restoringFile);
   defaultRom.disabled = fileBusy;
   openFile.disabled = fileBusy;
   exportFile.disabled = !game || fileBusy;
@@ -238,7 +243,7 @@ function refreshActions() {
 function renderFile() {
   const title = byId('file-title');
   const isSave = game?.type === 'save';
-  title.textContent = game?.name ?? (defaultRequest ? 'Loading default ROM…' : 'Sample workspace');
+  title.textContent = game?.name ?? (restoringFile ? 'Loading workspace…' : defaultRequest ? 'Loading default ROM…' : 'Sample workspace');
   let description = 'You can also open your own Radical Red 4.1 ROM or in-game save.';
   if (game?.bundled) description = 'Bundled Radical Red 4.1 ROM. Edits apply when you start a new game.';
   else if (isSave) description = 'Radical Red 4.1 in-game save. Edits apply to your current run.';
@@ -334,8 +339,18 @@ function confirmAction(title, description, label) {
   });
 }
 
-async function openGameFile(file, { bundled = false, announce = true } = {}) {
+function scheduleCacheExpiry(expiresAt) {
+  clearTimeout(cacheExpiryTimer);
+  if (expiresAt) {
+    cacheExpiryTimer = setTimeout(() => {
+      void clearExpiredFile().catch(() => {});
+    }, Math.max(0, expiresAt - Date.now()));
+  }
+}
+
+async function openGameFile(file, { bundled = false, announce = true, expiresAt } = {}) {
   if (!file || fileBusy || confirmDialog.open) return;
+  restoringFile = false;
   if (!bundled && defaultRequest) {
     defaultRequest.abort();
     defaultRequest = null;
@@ -350,6 +365,9 @@ async function openGameFile(file, { bundled = false, announce = true } = {}) {
     if (baseline && isDirty(baseline) && !await confirmAction(
       'Open another file?', 'Your unexported edits will be discarded.', 'Open file'
     )) return;
+    const expiry = expiresAt ?? await cacheOpenedFile(file.name, parsed.bytes, bundled ? BUNDLED_ROM_VERSION : null)
+      .catch(() => null);
+    scheduleCacheExpiry(expiry);
     game = { ...parsed, name: file.name, bundled };
     lastExport = null;
     items = copyItems(game.items);
@@ -363,7 +381,7 @@ async function openGameFile(file, { bundled = false, announce = true } = {}) {
     error(cause.message);
   } finally {
     fileBusy = false;
-    refreshActions();
+    renderFile();
   }
 }
 
@@ -374,7 +392,8 @@ async function loadDefaultRom(automatic = false) {
   error();
   renderFile();
   try {
-    const url = new URL('./data/radical-red-4.1.gba?v=rom-options', import.meta.url);
+    const url = new URL('./data/radical-red-4.1.gba', import.meta.url);
+    url.searchParams.set('v', BUNDLED_ROM_VERSION);
     const response = await fetch(url, { signal: request.signal });
     if (!response.ok) throw new Error('Default ROM request failed.');
     const blob = await response.blob();
@@ -388,6 +407,24 @@ async function loadDefaultRom(automatic = false) {
       renderFile();
     }
   }
+}
+
+async function restoreWorkspace() {
+  const cached = await readCachedFile(BUNDLED_ROM_VERSION).catch(() => null);
+  if (!restoringFile) return;
+  restoringFile = false;
+  if (isDirty()) {
+    renderFile();
+    return;
+  }
+  if (cached) {
+    const file = new File([cached.data], cached.name);
+    await openGameFile(file, {
+      bundled: cached.bundledVersion !== null, announce: false, expiresAt: cached.expiresAt
+    });
+    if (game) return;
+  }
+  await loadDefaultRom(true);
 }
 
 defaultRom.addEventListener('click', () => { void loadDefaultRom(); });
@@ -488,7 +525,8 @@ itemCategory.addEventListener('change', renderCatalog);
 
 renderInventory();
 renderFlags();
-void loadDefaultRom(true);
+renderFile();
+void restoreWorkspace();
 
 try {
   const response = await fetch(new URL('./items.json', import.meta.url));
