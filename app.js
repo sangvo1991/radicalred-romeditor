@@ -2,10 +2,9 @@ import {
   DEFAULT_ROM_OPTIONS, ITEM_CAPACITY, MAX_QUANTITY, MAX_VIAL_CHARGES,
   exportGameFile, readGameFile, sameFlags, sameRomOptions
 } from './codec.mjs?v=rom-options';
-import { cacheOpenedFile, clearExpiredFile, readCachedFile } from './file-cache.mjs';
+import { cacheOpenedFile, clearCachedFile, clearExpiredFile, readCachedFile } from './file-cache.mjs?v=lazy-rom';
 import { bindItemTooltip } from './item-tooltip.mjs';
-
-const BUNDLED_ROM_VERSION = 'rom-options';
+import { BUNDLED_ROM, BUNDLED_ROM_VERSION, loadBundledRom } from './bundled-rom.mjs';
 
 const icons = {
   pokeball: '<circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/>',
@@ -67,27 +66,21 @@ const itemCategory = byId('item-category');
 const status = byId('status');
 const confirmDialog = byId('confirm-dialog');
 
-const demo = {
-  items: [
-    { id: 68, quantity: 50 }, { id: 2, quantity: 30 }, { id: 55, quantity: 5 },
-    { id: 72, quantity: 10 }, { id: 200, quantity: 3 }
-  ],
-  flags: { vial: true, time: false, charges: 6 }
-};
+const popularItems = new Set([68, 2, 55, 72, 200]);
 const fallbackItems = [
-  [2, 'Ultra Ball', 'Poké Balls'],
+  [2, 'Ultra Ball', 'Poké Balls'], [13, 'Potion', 'Items'],
   [55, 'Dream Patch', 'Items'], [68, 'Rare Candy', 'Items'], [72, 'Ability Pill', 'Items'],
   [200, 'Leftovers', 'Held items']
 ];
 
-let game = null;
+let game = BUNDLED_ROM;
 let lastExport = null;
-let defaultRequest = null;
 let restoringFile = true;
 let fileBusy = false;
-let items = copyItems(demo.items);
-let flags = { ...demo.flags };
-let romOptions = { ...DEFAULT_ROM_OPTIONS };
+let exporting = false;
+let items = copyItems(game.items);
+let flags = { ...game.flags };
+let romOptions = { ...game.options };
 let itemCatalog = [];
 let catalogError = '';
 let itemById = new Map(fallbackItems.map(item => [item[0], item]));
@@ -99,12 +92,12 @@ function copyItems(list) {
   return list.map(item => ({ ...item }));
 }
 
-function inventoryChanged(original = (game ?? demo).items) {
+function inventoryChanged(original = game.items) {
   return items.length !== original.length || items.some(({id, quantity}, index) =>
     id !== original[index].id || quantity !== original[index].quantity);
 }
 
-function isDirty(baseline = game ?? demo) {
+function isDirty(baseline = game) {
   return inventoryChanged(baseline.items) || !sameFlags(flags, baseline.flags) ||
     !sameRomOptions(romOptions, baseline.options);
 }
@@ -122,6 +115,10 @@ function error(text = '') {
 
 function itemLabel(id) {
   return itemById.get(id)?.[1] ?? `Item #${id}`;
+}
+
+function itemCategoryLabel(item) {
+  return item?.[6] ?? item?.[2];
 }
 
 function itemIdentity(id, name, detail) {
@@ -206,7 +203,7 @@ function renderInventory() {
   for (const [index, item] of items.entries()) {
     const name = itemLabel(item.id);
     const row = inventoryRows.insertRow();
-    row.insertCell().append(itemIdentity(item.id, name, itemById.get(item.id)?.[2] ?? `Item #${item.id}`));
+    row.insertCell().append(itemIdentity(item.id, name, itemCategoryLabel(itemById.get(item.id)) ?? `Item #${item.id}`));
     row.insertCell().append(quantityStepper(item, name));
     const remove = createButton(`Remove ${name}`, 'trash', () => {
       items.splice(index, 1);
@@ -241,20 +238,20 @@ function renderFlags() {
 function refreshActions() {
   byId('reset-items').disabled = !inventoryChanged();
   byId('reset-workspace').disabled = !isDirty();
-  defaultRom.hidden = Boolean(game?.bundled || defaultRequest || restoringFile);
-  defaultRom.disabled = fileBusy;
-  openFile.disabled = fileBusy;
-  exportFile.disabled = !game || fileBusy;
+  defaultRom.hidden = game.bundled;
+  defaultRom.disabled = fileBusy || exporting;
+  openFile.disabled = fileBusy || exporting;
+  exportFile.disabled = fileBusy || exporting;
+  exportFile.lastChild.textContent = exporting ? 'Preparing file…' : game.type === 'save' ? 'Export save' : 'Export ROM';
 }
 
 function renderFile() {
   const title = byId('file-title');
-  const isSave = game?.type === 'save';
-  title.textContent = game?.name ?? (restoringFile ? 'Loading workspace…' : defaultRequest ? 'Loading default ROM…' : 'Sample workspace');
-  let description = 'You can also open your own Radical Red 4.1 ROM or in-game save.';
-  if (game?.bundled) description = 'Bundled Radical Red 4.1 ROM. Edits apply when you start a new game.';
+  const isSave = game.type === 'save';
+  title.textContent = game.name;
+  let description = 'Radical Red 4.1 ROM. Edits apply when you start a new game.';
+  if (game.bundled) description = 'Bundled Radical Red 4.1 ROM. Downloads on the first export.';
   else if (isSave) description = 'Radical Red 4.1 in-game save. Edits apply to your current run.';
-  else if (game) description = 'Radical Red 4.1 ROM. Edits apply when you start a new game.';
   byId('file-description').textContent = description;
   byId('items-description').textContent = isSave
     ? 'Items stored in your current run’s PC.'
@@ -262,7 +259,6 @@ function renderFile() {
   byId('flags-description').textContent = isSave
     ? 'Set which tools are unlocked in this save.'
     : 'Set which tools unlock at the start.';
-  exportFile.lastChild.textContent = game ? isSave ? 'Export save' : 'Export ROM' : 'Export file';
   refreshActions();
 }
 
@@ -291,9 +287,11 @@ function renderCatalog() {
   }
   const search = normalize(itemSearch.value.trim());
   const category = itemCategory.value;
-  const filtered = itemCatalog.filter(([id, name, type]) =>
-    (!category || type === category) &&
-    (!search || normalize(name).includes(search) || String(id) === search.replace(/^#0*/, '')));
+  const filtered = itemCatalog.filter(item => {
+    const [id, name, type] = item;
+    return (!category || type === category || itemCategoryLabel(item) === category) &&
+      (!search || normalize(name).includes(search) || String(id) === search.replace(/^#0*/, ''));
+  });
   if (!filtered.length) {
     const feedback = document.createElement('p');
     feedback.className = 'catalog-empty';
@@ -302,7 +300,8 @@ function renderCatalog() {
     return;
   }
   const list = document.createDocumentFragment();
-  for (const [id, name, type] of filtered) {
+  for (const item of filtered) {
+    const [id, name] = item;
     const row = document.createElement('div');
     row.className = 'catalog-item';
     const button = createButton(`Add ${name}`, 'plus', () => {
@@ -322,7 +321,7 @@ function renderCatalog() {
     const existing = items.find(item => item.id === id);
     button.disabled = existing ? existing.quantity >= MAX_QUANTITY : items.length >= ITEM_CAPACITY;
     if (button.disabled) button.title = existing ? 'Stack limit reached' : 'Item Box is full';
-    row.append(itemIdentity(id, name, `${type} · #${id}`), button);
+    row.append(itemIdentity(id, name, `${itemCategoryLabel(item)} · #${id}`), button);
     list.append(row);
   }
   catalogList.append(list);
@@ -356,34 +355,32 @@ function scheduleCacheExpiry(expiresAt) {
   }
 }
 
-async function openGameFile(file, { bundled = false, announce = true, expiresAt } = {}) {
-  if (!file || fileBusy || confirmDialog.open) return;
+function setActiveGame(next) {
+  game = next;
+  lastExport = null;
+  items = copyItems(game.items);
+  flags = { ...game.flags };
+  romOptions = { ...(game.options ?? DEFAULT_ROM_OPTIONS) };
+  renderInventory();
+  renderFlags();
+  renderFile();
+}
+
+async function openGameFile(file, { announce = true, expiresAt } = {}) {
+  if (!file || fileBusy || exporting || confirmDialog.open) return;
   restoringFile = false;
-  if (!bundled && defaultRequest) {
-    defaultRequest.abort();
-    defaultRequest = null;
-    renderFile();
-  }
   error();
   fileBusy = true;
   refreshActions();
   try {
     const parsed = readGameFile(new Uint8Array(await file.arrayBuffer()), file.name);
-    const baseline = lastExport ?? game;
-    if (baseline && isDirty(baseline) && !await confirmAction(
+    if (isDirty(lastExport ?? game) && !await confirmAction(
       'Open another file?', 'Your unexported edits will be discarded.', 'Open file'
     )) return;
-    const expiry = expiresAt ?? await cacheOpenedFile(file.name, parsed.bytes, bundled ? BUNDLED_ROM_VERSION : null)
+    const expiry = expiresAt ?? await cacheOpenedFile(file.name, parsed.bytes, null)
       .catch(() => null);
     scheduleCacheExpiry(expiry);
-    game = { ...parsed, name: file.name, bundled };
-    lastExport = null;
-    items = copyItems(game.items);
-    flags = { ...game.flags };
-    romOptions = { ...(game.options ?? DEFAULT_ROM_OPTIONS) };
-    renderInventory();
-    renderFlags();
-    renderFile();
+    setActiveGame({ ...parsed, name: file.name });
     if (announce) message(`Opened ${file.name}.`);
   } catch (cause) {
     error(cause.message);
@@ -393,27 +390,23 @@ async function openGameFile(file, { bundled = false, announce = true, expiresAt 
   }
 }
 
-async function loadDefaultRom(automatic = false) {
-  if (defaultRequest || game?.bundled || fileBusy || confirmDialog.open) return;
-  const request = new AbortController();
-  defaultRequest = request;
+async function useDefaultRom() {
+  if (game.bundled || fileBusy || exporting || confirmDialog.open) return;
+  restoringFile = false;
   error();
-  renderFile();
+  fileBusy = true;
+  refreshActions();
   try {
-    const url = new URL('./data/radical-red-4.1.gba', import.meta.url);
-    url.searchParams.set('v', BUNDLED_ROM_VERSION);
-    const response = await fetch(url, { signal: request.signal });
-    if (!response.ok) throw new Error('Default ROM request failed.');
-    const blob = await response.blob();
-    if (defaultRequest !== request || (automatic && isDirty())) return;
-    await openGameFile(new File([blob], 'Radical Red 4.1.gba'), { bundled: true, announce: !automatic });
-  } catch {
-    if (defaultRequest === request) error('The default ROM could not load. Try again or open your own file.');
+    if (isDirty(lastExport ?? game) && !await confirmAction(
+      'Use the default ROM?', 'Your unexported edits will be discarded.', 'Use default ROM'
+    )) return;
+    await clearCachedFile().catch(() => {});
+    scheduleCacheExpiry(null);
+    setActiveGame(BUNDLED_ROM);
+    message('Using the bundled Radical Red 4.1 ROM.');
   } finally {
-    if (defaultRequest === request) {
-      defaultRequest = null;
-      renderFile();
-    }
+    fileBusy = false;
+    refreshActions();
   }
 }
 
@@ -421,21 +414,13 @@ async function restoreWorkspace() {
   const cached = await readCachedFile(BUNDLED_ROM_VERSION).catch(() => null);
   if (!restoringFile) return;
   restoringFile = false;
-  if (isDirty()) {
-    renderFile();
-    return;
-  }
-  if (cached) {
+  if (cached && cached.bundledVersion === null && !isDirty()) {
     const file = new File([cached.data], cached.name);
-    await openGameFile(file, {
-      bundled: cached.bundledVersion !== null, announce: false, expiresAt: cached.expiresAt
-    });
-    if (game) return;
+    await openGameFile(file, { announce: false, expiresAt: cached.expiresAt });
   }
-  await loadDefaultRom(true);
 }
 
-defaultRom.addEventListener('click', () => { void loadDefaultRom(); });
+defaultRom.addEventListener('click', () => { void useDefaultRom(); });
 openFile.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => {
   const file = fileInput.files[0];
@@ -464,11 +449,16 @@ window.addEventListener('drop', event => {
   void openGameFile(event.dataTransfer.files[0]);
 });
 
-exportFile.addEventListener('click', () => {
-  if (!game) return;
+exportFile.addEventListener('click', async () => {
+  if (fileBusy || exporting) return;
+  restoringFile = false;
   error();
+  exporting = true;
+  refreshActions();
+  const snapshot = { items: copyItems(items), flags: { ...flags }, options: { ...romOptions } };
   try {
-    const bytes = exportGameFile(game, items, flags, romOptions);
+    const source = game.bundled ? await loadBundledRom() : game;
+    const bytes = exportGameFile(source, snapshot.items, snapshot.flags, snapshot.options);
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
     const link = document.createElement('a');
     link.href = url;
@@ -476,11 +466,14 @@ exportFile.addEventListener('click', () => {
     document.body.append(link);
     link.click();
     link.remove();
-    lastExport = { items: copyItems(items), flags: { ...flags }, options: { ...romOptions } };
+    lastExport = snapshot;
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     message(`Exported ${link.download}.`);
   } catch (cause) {
     error(cause.message);
+  } finally {
+    exporting = false;
+    refreshActions();
   }
 });
 
@@ -505,16 +498,16 @@ for (const [name, input] of Object.entries(romOptionInputs)) {
 }
 
 byId('reset-items').addEventListener('click', () => {
-  items = copyItems((game ?? demo).items);
+  items = copyItems(game.items);
   renderInventory();
   byId('add-item').focus();
   message('Item Box reset.');
 });
 byId('reset-workspace').addEventListener('click', async () => {
-  if (!await confirmAction('Reset workspace?', 'Restore the items and settings from the opened file or sample.', 'Reset workspace')) return;
-  items = copyItems((game ?? demo).items);
-  flags = { ...(game ?? demo).flags };
-  romOptions = { ...(game?.options ?? DEFAULT_ROM_OPTIONS) };
+  if (!await confirmAction('Reset workspace?', 'Restore the original items and settings for this file.', 'Reset workspace')) return;
+  items = copyItems(game.items);
+  flags = { ...game.flags };
+  romOptions = { ...(game.options ?? DEFAULT_ROM_OPTIONS) };
   renderInventory();
   renderFlags();
   byId('add-item').focus();
@@ -537,12 +530,11 @@ renderFile();
 void restoreWorkspace();
 
 try {
-  const response = await fetch(new URL('./items.json?v=item-details', import.meta.url));
+  const response = await fetch(new URL('./items.json?v=item-categories', import.meta.url));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   itemCatalog = await response.json();
   itemById = new Map(itemCatalog.map(item => [item[0], item]));
-  const popular = new Set(demo.items.map(item => item.id));
-  itemCatalog.sort((a, b) => Number(popular.has(b[0])) - Number(popular.has(a[0])) ||
+  itemCatalog.sort((a, b) => Number(popularItems.has(b[0])) - Number(popularItems.has(a[0])) ||
     a[1].localeCompare(b[1], 'en'));
   if (!inventoryRows.contains(document.activeElement)) renderInventory();
   if (catalog.open) renderCatalog();

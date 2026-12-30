@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css?v=item-details">
-  <script type="module" src="./app.js?v=item-details"></script>
+  <script type="module" src="./app.js?v=lazy-rom"></script>
 </head>
 <body>
   <header class="topbar">
@@ -46,8 +46,8 @@
     <section class="file-bar panel" id="file-bar" aria-labelledby="file-title">
       <span class="tile file-tile" data-icon="file"></span>
       <div class="file-copy">
-        <h2 id="file-title">Loading workspace…</h2>
-        <p id="file-description" aria-live="polite">You can also open your own Radical Red 4.1 ROM or in-game save.</p>
+        <h2 id="file-title">Radical Red 4.1.gba</h2>
+        <p id="file-description" aria-live="polite">Bundled Radical Red 4.1 ROM. Downloads on the first export.</p>
       </div>
       <div class="file-actions">
         <input id="file-input" type="file" accept=".gba,.sav,.srm" hidden>
@@ -162,6 +162,7 @@
       <select id="item-category">
         <option value="">All categories</option>
         <option>Items</option><option>Held items</option><option>Key items</option><option>Poké Balls</option><option>TMs &amp; HMs</option><option>Berries</option>
+        <option>Mega Stone</option><option>Gem</option><option>Z Item</option>
       </select>
     </div>
     <div class="catalog-list" id="catalog-list"></div>
@@ -176,6 +177,7 @@
     <div class="guide-content">
       <h3>Customize a new game</h3>
       <p>Use the bundled Radical Red 4.1 ROM or open your own <code>.gba</code>. Set your starting items and flags, then export the ROM and start a new game. Features you leave off can still be unlocked through normal play.</p>
+      <p>The first bundled ROM export downloads a compressed copy. Later exports reuse the ROM stored in this browser.</p>
       <h3>Starting TMs, HMs, and berries</h3>
       <p>The TM Case and Berry Pouch are stocked when you finish the starter region conversation with Mom. All modes skip TM107 and TM118. Hardcore and Restricted also skip TM12, TM17, and TM116. The EXP Share option starts it off when you receive it, and you can turn it on later.</p>
       <h3>Edit an existing run</h3>
