@@ -1,6 +1,7 @@
 import {
-  ITEM_CAPACITY, MAX_QUANTITY, MAX_VIAL_CHARGES, exportGameFile, readGameFile, sameFlags
-} from './codec.mjs';
+  DEFAULT_ROM_OPTIONS, ITEM_CAPACITY, MAX_QUANTITY, MAX_VIAL_CHARGES,
+  exportGameFile, readGameFile, sameFlags, sameRomOptions
+} from './codec.mjs?v=rom-options';
 
 const icons = {
   pokeball: '<circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/>',
@@ -18,6 +19,7 @@ const icons = {
   sliders: '<path d="M5 3v6m0 4v8m7-18v10m0 4v4m7-18v3m0 4v11"/><circle cx="5" cy="11" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="19" cy="8" r="2"/>',
   vial: '<path d="m13 4 7 7m-4-8 5 5-2 2-5-5zm1 6L7 19c-1.1 1.1-3 1.1-4 0s-1.1-3 0-4L13 5m-5 6 4 4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  berry: '<path d="M12 9c-1-4 2-6 6-6 0 4-2 6-6 6ZM12 9l-3-4"/><path d="M12 10c-4-3-8 0-8 4 0 4 4 7 8 8 4-1 8-4 8-8 0-4-4-7-8-4Z"/>',
   zap: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8z"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4m-4 4v2"/>',
   search: '<circle cx="10" cy="10" r="5"/><path d="m14 14 5 5"/>',
@@ -49,6 +51,9 @@ const exportFile = byId('export-file');
 const vialSwitch = byId('flag-vial');
 const timeSwitch = byId('flag-time');
 const chargeInput = byId('vial-charges');
+const romOptionInputs = {
+  tms: byId('option-tms'), berries: byId('option-berries'), expShareOff: byId('option-exp-share')
+};
 const inventoryRows = byId('inventory-rows');
 const catalog = byId('catalog');
 const catalogList = byId('catalog-list');
@@ -64,12 +69,8 @@ const demo = {
   ],
   flags: { vial: true, time: false, charges: 6 }
 };
-const quickKits = {
-  catch: { name: 'Catching kit', entries: [[2, 30], [10, 15], [240, 10]] },
-  train: { name: 'Training kit', entries: [[68, 25], [55, 5], [72, 5]] }
-};
 const fallbackItems = [
-  [2, 'Ultra Ball', 'Poké Balls'], [10, 'Timer Ball', 'Poké Balls'], [240, 'Dusk Ball', 'Poké Balls'],
+  [2, 'Ultra Ball', 'Poké Balls'],
   [55, 'Dream Patch', 'Items'], [68, 'Rare Candy', 'Items'], [72, 'Ability Pill', 'Items'],
   [200, 'Leftovers', 'Held items']
 ];
@@ -80,6 +81,7 @@ let defaultRequest = null;
 let fileBusy = false;
 let items = copyItems(demo.items);
 let flags = { ...demo.flags };
+let romOptions = { ...DEFAULT_ROM_OPTIONS };
 let itemCatalog = [];
 let catalogError = '';
 let itemById = new Map(fallbackItems.map(item => [item[0], item]));
@@ -94,8 +96,9 @@ function inventoryChanged(original = (game ?? demo).items) {
     id !== original[index].id || quantity !== original[index].quantity);
 }
 
-function isDirty() {
-  return inventoryChanged() || !sameFlags(flags, (game ?? demo).flags);
+function isDirty(baseline = game ?? demo) {
+  return inventoryChanged(baseline.items) || !sameFlags(flags, baseline.flags) ||
+    !sameRomOptions(romOptions, baseline.options);
 }
 
 function message(text) {
@@ -186,7 +189,7 @@ function renderInventory() {
     row.className = 'empty-row';
     const cell = row.insertCell();
     cell.colSpan = 3;
-    cell.textContent = 'Your Item Box is empty. Add an item or choose a quick kit.';
+    cell.textContent = 'Your Item Box is empty. Add an item from the catalog.';
   }
   for (const [index, item] of items.entries()) {
     const name = itemLabel(item.id);
@@ -213,6 +216,13 @@ function renderFlags() {
   timeSwitch.checked = flags.time;
   chargeInput.disabled = !flags.vial;
   chargeInput.value = String(flags.charges);
+  const canEditRom = game?.type === 'rom';
+  byId('rom-options-description').textContent = canEditRom
+    ? 'Choose what your exported ROM grants.' : 'Open a ROM to change these options.';
+  for (const [name, input] of Object.entries(romOptionInputs)) {
+    input.checked = romOptions[name];
+    input.disabled = !canEditRom;
+  }
   refreshActions();
 }
 
@@ -244,21 +254,15 @@ function renderFile() {
   refreshActions();
 }
 
-function applyBundle(entries) {
-  const next = copyItems(items);
-  for (const [id, quantity] of entries) {
-    const existing = next.find(item => item.id === id);
-    if (existing) {
-      if (existing.quantity + quantity > MAX_QUANTITY) {
-        throw new Error(`${itemLabel(id)} would exceed 999 per stack.`);
-      }
-      existing.quantity += quantity;
-    } else {
-      if (next.length === ITEM_CAPACITY) throw new Error('The Item Box is full.');
-      next.push({ id, quantity });
-    }
+function addItem(id) {
+  const existing = items.find(item => item.id === id);
+  if (existing) {
+    if (existing.quantity >= MAX_QUANTITY) throw new Error(`${itemLabel(id)} would exceed 999 per stack.`);
+    existing.quantity += 1;
+  } else {
+    if (items.length === ITEM_CAPACITY) throw new Error('The Item Box is full.');
+    items.push({ id, quantity: 1 });
   }
-  items = next;
   renderInventory();
 }
 
@@ -290,7 +294,7 @@ function renderCatalog() {
     row.className = 'catalog-item';
     const button = createButton(`Add ${name}`, 'plus', () => {
       try {
-        applyBundle([[id, 1]]);
+        addItem(id);
         catalog.close();
         message(`Added ${name} to your Item Box.`);
       } catch (cause) {
@@ -343,14 +347,14 @@ async function openGameFile(file, { bundled = false, announce = true } = {}) {
   try {
     const parsed = readGameFile(new Uint8Array(await file.arrayBuffer()), file.name);
     const baseline = lastExport ?? game;
-    const hasUnexportedChanges = baseline && (inventoryChanged(baseline.items) || !sameFlags(flags, baseline.flags));
-    if (hasUnexportedChanges && !await confirmAction(
+    if (baseline && isDirty(baseline) && !await confirmAction(
       'Open another file?', 'Your unexported edits will be discarded.', 'Open file'
     )) return;
     game = { ...parsed, name: file.name, bundled };
     lastExport = null;
     items = copyItems(game.items);
     flags = { ...game.flags };
+    romOptions = { ...(game.options ?? DEFAULT_ROM_OPTIONS) };
     renderInventory();
     renderFlags();
     renderFile();
@@ -370,7 +374,7 @@ async function loadDefaultRom(automatic = false) {
   error();
   renderFile();
   try {
-    const url = new URL('./data/radical-red-4.1.gba', import.meta.url);
+    const url = new URL('./data/radical-red-4.1.gba?v=rom-options', import.meta.url);
     const response = await fetch(url, { signal: request.signal });
     if (!response.ok) throw new Error('Default ROM request failed.');
     const blob = await response.blob();
@@ -419,7 +423,7 @@ exportFile.addEventListener('click', () => {
   if (!game) return;
   error();
   try {
-    const bytes = exportGameFile(game, items, flags);
+    const bytes = exportGameFile(game, items, flags, romOptions);
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
     const link = document.createElement('a');
     link.href = url;
@@ -427,7 +431,7 @@ exportFile.addEventListener('click', () => {
     document.body.append(link);
     link.click();
     link.remove();
-    lastExport = { items: copyItems(items), flags: { ...flags } };
+    lastExport = { items: copyItems(items), flags: { ...flags }, options: { ...romOptions } };
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     message(`Exported ${link.download}.`);
   } catch (cause) {
@@ -448,6 +452,12 @@ chargeInput.addEventListener('change', () => {
   flags.charges = Number(chargeInput.value);
   refreshActions();
 });
+for (const [name, input] of Object.entries(romOptionInputs)) {
+  input.addEventListener('change', () => {
+    romOptions[name] = input.checked;
+    refreshActions();
+  });
+}
 
 byId('reset-items').addEventListener('click', () => {
   items = copyItems((game ?? demo).items);
@@ -456,26 +466,16 @@ byId('reset-items').addEventListener('click', () => {
   message('Item Box reset.');
 });
 byId('reset-workspace').addEventListener('click', async () => {
-  if (!await confirmAction('Reset workspace?', 'Restore the items and flags from the opened file or sample.', 'Reset workspace')) return;
+  if (!await confirmAction('Reset workspace?', 'Restore the items and settings from the opened file or sample.', 'Reset workspace')) return;
   items = copyItems((game ?? demo).items);
   flags = { ...(game ?? demo).flags };
+  romOptions = { ...(game?.options ?? DEFAULT_ROM_OPTIONS) };
   renderInventory();
   renderFlags();
   byId('add-item').focus();
   message('Workspace reset.');
 });
 
-document.querySelectorAll('[data-kit]').forEach(button => {
-  button.addEventListener('click', () => {
-    const kit = quickKits[button.dataset.kit];
-    try {
-      applyBundle(kit.entries);
-      message(`Added the ${kit.name.toLowerCase()}.`);
-    } catch (cause) {
-      message(cause.message);
-    }
-  });
-});
 byId('workspace-link').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 byId('catalog-link').addEventListener('click', showCatalog);
 byId('add-item').addEventListener('click', showCatalog);

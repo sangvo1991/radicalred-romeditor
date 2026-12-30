@@ -1,6 +1,7 @@
 export const ITEM_CAPACITY = 30;
 export const MAX_QUANTITY = 999;
 export const MAX_VIAL_CHARGES = 6;
+export const DEFAULT_ROM_OPTIONS = Object.freeze({ tms: false, berries: false, expShareOff: false });
 
 const ROM_SIZE = 0x02000000;
 const ROM_BASE = 0x08000000;
@@ -23,6 +24,24 @@ const FLAG_VIAL = 0x1047;
 const FLAG_TIME = 0x1058;
 const VAR_VIAL_CAPACITY = 0x5129;
 const VAR_VIAL_CHARGES = 0x512a;
+
+// Mom's one-time starter region setup finishes after the difficulty is selected.
+const SUPPLIES_SITE = 0x0104f5dc;
+const SUPPLIES_ORIGINAL = [0x16, 0x00, 0x51, 0x01, 0x00]; // setvar 0x5100, 1
+const SUPPLIES_STORAGE = 0x01fcb000;
+const SUPPLIES_CODE = SUPPLIES_STORAGE + 8;
+const SUPPLIES_MARKER = [0x52, 0x52, 0x57, 0x53]; // RRWS
+const HARDCORE_FLAG = 0x1034;
+const RESTRICTED_FLAG = 0x103c;
+const UNOBTAINABLE_TMS = [432, 443]; // TM107 and TM118
+const NORMAL_ONLY_TMS = [300, 305, 441]; // TM12, TM17 and TM116
+const TM_CASE = 364;
+const BERRY_POUCH = 365;
+
+const EXP_SHARE_SITE = 0x0017012e;
+const EXP_SHARE_STORAGE = 0x01fc8800;
+const EXP_SHARE_ORIGINAL = [0x29, 0x56, 0x02, 0x0f, 0x00, 0x1f, 0xf7, 0x19, 0x08, 0x09, 0x04, 0x6c, 0x02];
+const EXP_SHARE_OFF = [...EXP_SHARE_ORIGINAL.slice(0, 3), 0x2a, 0x06, 0x09, ...EXP_SHARE_ORIGINAL.slice(3)];
 
 const SECTOR_SIZE = 0x1000;
 const BANK_SIZE = 14 * SECTOR_SIZE;
@@ -99,6 +118,108 @@ export function sameFlags(left, right) {
   return left.vial === right.vial && left.time === right.time && left.charges === right.charges;
 }
 
+export function sameRomOptions(left = DEFAULT_ROM_OPTIONS, right = DEFAULT_ROM_OPTIONS) {
+  return left.tms === right.tms && left.berries === right.berries && left.expShareOff === right.expShareOff;
+}
+
+function itemRange(first, last) {
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+}
+
+function scriptJump(offset, conditional = false) {
+  const address = ROM_BASE + offset;
+  const pointer = [address & 0xff, (address >>> 8) & 0xff, (address >>> 16) & 0xff, address >>> 24];
+  return conditional ? [0x06, 0x01, ...pointer] : [0x05, ...pointer]; // goto_if equal / goto
+}
+
+function addBagItem(id, quantity) {
+  return [0x44, id & 0xff, id >>> 8, quantity, 0x00];
+}
+
+function buildSupplies(options) {
+  const code = [];
+  // TM/HM cases only need a single copy of each item, including on patched ROMs
+  // that already grant a starting TM set.
+  function addIfMissing(id) {
+    const next = SUPPLIES_CODE + code.length + 21;
+    code.push(
+      0x47, id & 0xff, id >>> 8, 0x01, 0x00, // checkitem id, 1
+      0x21, 0x0d, 0x80, 0x01, 0x00, // compare VAR_RESULT, 1
+      ...scriptJump(next, true), ...addBagItem(id, 1)
+    );
+  }
+
+  if (options.tms) {
+    addIfMissing(TM_CASE);
+    const allMachines = [...itemRange(289, 346), ...itemRange(376, 445)];
+    allMachines.filter(id => !UNOBTAINABLE_TMS.includes(id) && !NORMAL_ONLY_TMS.includes(id)).forEach(addIfMissing);
+
+    const afterNormalOnly = SUPPLIES_CODE + code.length + 18 + NORMAL_ONLY_TMS.length * 21;
+    code.push(0x2b, HARDCORE_FLAG & 0xff, HARDCORE_FLAG >>> 8, ...scriptJump(afterNormalOnly, true));
+    code.push(0x2b, RESTRICTED_FLAG & 0xff, RESTRICTED_FLAG >>> 8, ...scriptJump(afterNormalOnly, true));
+    NORMAL_ONLY_TMS.forEach(addIfMissing);
+  }
+  if (options.berries) {
+    addIfMissing(BERRY_POUCH);
+    for (const id of [...itemRange(133, 175), ...itemRange(446, 469)]) {
+      code.push(...addBagItem(id, 30));
+    }
+  }
+
+  return Uint8Array.from([
+    ...SUPPLIES_MARKER, Number(options.tms), Number(options.berries), 0, 0,
+    ...code, ...SUPPLIES_ORIGINAL, ...scriptJump(SUPPLIES_SITE + SUPPLIES_ORIGINAL.length)
+  ]);
+}
+
+function expShareRedirect() {
+  return [...scriptJump(EXP_SHARE_STORAGE), ...Array(EXP_SHARE_ORIGINAL.length - 5).fill(0x02)];
+}
+
+function readRomOptions(bytes) {
+  const options = { ...DEFAULT_ROM_OPTIONS };
+  if (matches(bytes, SUPPLIES_SITE, scriptJump(SUPPLIES_CODE))) {
+    const [tms, berries] = bytes.subarray(SUPPLIES_STORAGE + 4, SUPPLIES_STORAGE + 6);
+    options.tms = tms === 1;
+    options.berries = berries === 1;
+    if (!(options.tms || options.berries) || !matches(bytes, SUPPLIES_STORAGE, buildSupplies(options))) {
+      throw new Error('The existing Workshop starting supply patch has unexpected data.');
+    }
+  }
+  options.expShareOff = matches(bytes, EXP_SHARE_SITE, expShareRedirect()) &&
+    matches(bytes, EXP_SHARE_STORAGE, EXP_SHARE_OFF);
+  return options;
+}
+
+function writeRomOptions(document, result, options) {
+  const { bytes, options: original } = document;
+  if (original.tms !== options.tms || original.berries !== options.berries) {
+    const installed = original.tms || original.berries;
+    const previousLength = installed ? buildSupplies(original).length : 0;
+    const supplies = options.tms || options.berries ? buildSupplies(options) : null;
+    if (!installed && !matches(bytes, SUPPLIES_SITE, SUPPLIES_ORIGINAL)) {
+      throw new Error('This ROM uses an unrecognized starter setup script.');
+    }
+    if (supplies && supplies.length > previousLength &&
+        !blank(bytes, SUPPLIES_STORAGE + previousLength, supplies.length - previousLength)) {
+      throw new Error('Another ROM patch already uses the space needed for the starting supplies.');
+    }
+    result.fill(0xff, SUPPLIES_STORAGE, SUPPLIES_STORAGE + previousLength);
+    if (supplies) result.set(supplies, SUPPLIES_STORAGE);
+    result.set(supplies ? scriptJump(SUPPLIES_CODE) : SUPPLIES_ORIGINAL, SUPPLIES_SITE);
+  }
+  if (original.expShareOff !== options.expShareOff) {
+    if (options.expShareOff) {
+      if (!matches(bytes, EXP_SHARE_SITE, EXP_SHARE_ORIGINAL) ||
+          (!blank(bytes, EXP_SHARE_STORAGE, EXP_SHARE_OFF.length) && !matches(bytes, EXP_SHARE_STORAGE, EXP_SHARE_OFF))) {
+        throw new Error('This ROM uses an unrecognized EXP Share reward patch.');
+      }
+      result.set(EXP_SHARE_OFF, EXP_SHARE_STORAGE);
+    }
+    result.set(options.expShareOff ? expShareRedirect() : EXP_SHARE_ORIGINAL, EXP_SHARE_SITE);
+  }
+}
+
 // Build a small Thumb-1 routine that calls the game's own FlagSet, FlagClear and
 // VarSet functions, then executes the startup routine's original epilogue.
 function buildFlagHook(flags) {
@@ -172,10 +293,10 @@ function readRom(bytes) {
       throw new Error('The existing Workshop startup patch has unexpected data.');
     }
   }
-  return { type: 'rom', bytes, items: readItems(view, itemTable, true), flags, itemTable, previous, workshop };
+  return { type: 'rom', bytes, items: readItems(view, itemTable, true), flags, options: readRomOptions(bytes), itemTable, previous, workshop };
 }
 
-function writeRom(document, items, flags) {
+function writeRom(document, items, flags, options) {
   const { bytes, itemTable, previous, workshop } = document;
   const result = bytes.slice();
   const view = new DataView(result.buffer);
@@ -201,6 +322,7 @@ function writeRom(document, items, flags) {
       result.set(trampoline(FLAG_HOOK), ROM_STARTUP);
     }
   }
+  writeRomOptions(document, result, options);
   return result;
 }
 
@@ -271,10 +393,10 @@ export function readGameFile(bytes, fileName) {
   throw new Error('Choose a .gba ROM or a .sav or .srm in-game save.');
 }
 
-export function exportGameFile(document, items, flags) {
+export function exportGameFile(document, items, flags, options = document.options) {
   if (!Number.isInteger(flags.charges) || flags.charges < 0 || flags.charges > MAX_VIAL_CHARGES ||
       (!flags.vial && flags.charges !== 0)) {
     throw new Error('Choose a valid Poké Vial charge count.');
   }
-  return document.type === 'rom' ? writeRom(document, items, flags) : writeSave(document, items, flags);
+  return document.type === 'rom' ? writeRom(document, items, flags, options) : writeSave(document, items, flags);
 }

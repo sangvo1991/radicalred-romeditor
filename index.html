@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=rom-options">
+  <script type="module" src="./app.js?v=rom-options"></script>
 </head>
 <body>
   <header class="topbar">
@@ -107,14 +107,27 @@
           </div>
         </section>
 
-        <section class="panel presets" aria-labelledby="presets-title">
+        <section class="panel rom-options" aria-labelledby="rom-options-title">
           <div class="panel-heading">
-            <span class="tile preset-tile" data-icon="zap"></span>
-            <div class="heading-copy"><h2 id="presets-title">Quick Kits</h2><p>Add a bundle to your Item Box.</p></div>
+            <span class="tile options-tile" data-icon="box"></span>
+            <div class="heading-copy"><h2 id="rom-options-title">ROM Options</h2><p id="rom-options-description">Open a ROM to change these options.</p></div>
           </div>
-          <div class="kit-actions">
-            <button class="button kit-button" type="button" data-kit="catch"><span class="item-image" aria-hidden="true"></span>Catching</button>
-            <button class="button kit-button" type="button" data-kit="train"><span class="item-image" aria-hidden="true"></span>Training</button>
+          <div class="flag-list">
+            <div class="flag-row">
+              <span class="tile feature-tile time-tile" data-icon="book"></span>
+              <div class="flag-copy"><label for="option-tms">All available TMs &amp; HMs</label><p>Follows your difficulty’s TM restrictions.</p></div>
+              <input class="switch" id="option-tms" type="checkbox" role="switch" disabled>
+            </div>
+            <div class="flag-row">
+              <span class="tile feature-tile vial-tile" data-icon="berry"></span>
+              <div class="flag-copy"><label for="option-berries">All berries ×30</label><p>Adds 30 of each berry to your Berry Pouch.</p></div>
+              <input class="switch" id="option-berries" type="checkbox" role="switch" disabled>
+            </div>
+            <div class="flag-row">
+              <span class="tile feature-tile charge-tile" data-icon="zap"></span>
+              <div class="flag-copy"><label for="option-exp-share">EXP Share off on receipt</label><p>Turns it off when Brendan gives it to you.</p></div>
+              <input class="switch" id="option-exp-share" type="checkbox" role="switch" disabled>
+            </div>
           </div>
         </section>
       </aside>
@@ -153,6 +166,8 @@
     <div class="guide-content">
       <h3>Customize a new game</h3>
       <p>Use the bundled Radical Red 4.1 ROM or open your own <code>.gba</code>. Set your starting items and flags, then export the ROM and start a new game. Features you leave off can still be unlocked through normal play.</p>
+      <h3>Starting TMs, HMs, and berries</h3>
+      <p>The TM Case and Berry Pouch are stocked when you finish the starter region conversation with Mom. All modes skip TM107 and TM118. Hardcore and Restricted also skip TM12, TM17, and TM116. The EXP Share option starts it off when you receive it, and you can turn it on later.</p>
       <h3>Edit an existing run</h3>
       <p>Save in-game, close the emulator, and open its <code>.sav</code> or <code>.srm</code> file. Export a copy and use it as the emulator’s battery save. Most emulators expect the save and ROM to share a filename before the extension. Keep the original save as a backup.</p>
       <h3>Find your items</h3>
