@@ -3,6 +3,7 @@ import {
   exportGameFile, readGameFile, sameFlags, sameRomOptions
 } from './codec.mjs?v=rom-options';
 import { cacheOpenedFile, clearExpiredFile, readCachedFile } from './file-cache.mjs';
+import { bindItemTooltip } from './item-tooltip.mjs';
 
 const BUNDLED_ROM_VERSION = 'rom-options';
 
@@ -26,6 +27,7 @@ const icons = {
   zap: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8z"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4m-4 4v2"/>',
   search: '<circle cx="10" cy="10" r="5"/><path d="m14 14 5 5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>'
 };
 
@@ -91,6 +93,7 @@ let catalogError = '';
 let itemById = new Map(fallbackItems.map(item => [item[0], item]));
 let statusTimer;
 let cacheExpiryTimer;
+const dismissItemTooltip = bindItemTooltip(byId('item-tooltip'), id => itemById.get(id));
 
 function copyItems(list) {
   return list.map(item => ({ ...item }));
@@ -122,10 +125,14 @@ function itemLabel(id) {
 }
 
 function itemIdentity(id, name, detail) {
-  const wrapper = document.createElement('div');
+  const wrapper = document.createElement('button');
+  wrapper.type = 'button';
   wrapper.className = 'item-identity';
+  wrapper.dataset.itemDetails = id;
+  wrapper.setAttribute('aria-label', `Details for ${name}`);
   const badge = document.createElement('span');
   badge.className = 'item-sprite';
+  badge.setAttribute('aria-hidden', 'true');
   if (itemById.has(id)) {
     const sprite = document.createElement('span');
     sprite.className = 'item-image';
@@ -138,11 +145,10 @@ function itemIdentity(id, name, detail) {
   label.style.minWidth = '0';
   const title = document.createElement('strong');
   title.textContent = name;
-  title.title = name;
   const subtitle = document.createElement('small');
   subtitle.textContent = detail;
   label.append(title, subtitle);
-  wrapper.append(badge, label);
+  wrapper.append(badge, label, icon('info'));
   return wrapper;
 }
 
@@ -188,6 +194,7 @@ function quantityStepper(item, name) {
 }
 
 function renderInventory() {
+  dismissItemTooltip(inventoryRows);
   inventoryRows.replaceChildren();
   if (!items.length) {
     const row = inventoryRows.insertRow();
@@ -273,6 +280,7 @@ function addItem(id) {
 
 const normalize = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 function renderCatalog() {
+  dismissItemTooltip(catalogList);
   catalogList.replaceChildren();
   if (!itemCatalog.length) {
     const feedback = document.createElement('p');
@@ -529,7 +537,7 @@ renderFile();
 void restoreWorkspace();
 
 try {
-  const response = await fetch(new URL('./items.json', import.meta.url));
+  const response = await fetch(new URL('./items.json?v=item-details', import.meta.url));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   itemCatalog = await response.json();
   itemById = new Map(itemCatalog.map(item => [item[0], item]));

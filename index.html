@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=rom-options">
-  <script type="module" src="./app.js?v=file-cache"></script>
+  <link rel="stylesheet" href="./styles.css?v=item-details">
+  <script type="module" src="./app.js?v=item-details"></script>
 </head>
 <body>
   <header class="topbar">
@@ -139,6 +139,16 @@
     </footer>
     <p class="toast" id="status" aria-live="polite" role="status"></p>
   </main>
+
+  <div class="item-tooltip" id="item-tooltip" role="tooltip" popover="manual" hidden>
+    <strong></strong>
+    <p data-item-description></p>
+    <div class="item-tooltip-sources">
+      <b>Where to get it</b>
+      <ul></ul>
+      <p data-item-note hidden></p>
+    </div>
+  </div>
 
   <dialog class="dialog" id="catalog" aria-labelledby="catalog-title">
     <div class="dialog-heading">
