@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#131f34">
+  <title>ROM Workshop · Pokémon Radical Red</title>
+  <link rel="icon" href="./charizard.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="./" aria-label="Radical Red Workshop home">
+        <span class="brand-logo" data-icon="pokeball"></span>
+        <span><strong>RADICAL RED</strong><small>WORKSHOP</small></span>
+      </a>
+      <nav aria-label="Workshop">
+        <button type="button" class="nav-link active" id="workspace-link" aria-current="page" data-icon="layout">Workspace</button>
+        <button type="button" class="nav-link" id="catalog-link" data-icon="box">Item Catalog</button>
+        <button type="button" class="nav-link" id="guide-link" data-icon="book">Guide</button>
+      </nav>
+      <a class="dex-link" href="https://dex.radicalred.net/">Pokédex <span data-icon="out"></span></a>
+    </div>
+  </header>
+
+  <main class="shell" id="workspace">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <span class="hero-label"><span></span> POKÉMON RADICAL RED <b>4.1</b></span>
+        <h1 id="hero-title">ROM WORKSHOP</h1>
+        <p>Stock your PC Item Box and set game flags.<br class="desktop-break"> Make your next Radical Red run your own.</p>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="hero-orbit orbit-outer"></div>
+        <div class="hero-orbit orbit-inner"></div>
+        <span class="spark spark-a"></span><span class="spark spark-b"></span><span class="spark spark-c"></span><span class="spark spark-d"></span>
+        <img src="./charizard.png" width="232" height="232" alt="">
+      </div>
+    </section>
+
+    <section class="file-bar panel" id="file-bar" aria-labelledby="file-title">
+      <span class="tile file-tile" data-icon="file"></span>
+      <div class="file-copy">
+        <h2 id="file-title">Loading default ROM…</h2>
+        <p id="file-description" aria-live="polite">You can also open your own Radical Red 4.1 ROM or in-game save.</p>
+      </div>
+      <div class="file-actions">
+        <input id="file-input" type="file" accept=".gba,.sav,.srm" hidden>
+        <button class="button" id="default-rom" type="button" data-icon="undo" hidden>Use default ROM</button>
+        <button class="button" id="open-file" type="button" data-icon="upload">Open file</button>
+        <button class="button primary" id="export-file" type="button" data-icon="download" disabled>Export file</button>
+      </div>
+      <p class="file-error" id="file-error" role="alert" hidden></p>
+    </section>
+
+    <div class="editor-grid">
+      <section class="panel inventory" aria-labelledby="items-title">
+        <div class="panel-heading">
+          <span class="tile item-tile" data-icon="box"></span>
+          <div class="heading-copy">
+            <h2 id="items-title">PC Item Box</h2>
+            <p id="items-description">Items stored in your PC when you start a new game.</p>
+          </div>
+          <button class="button primary" id="add-item" type="button" data-icon="plus">Add item</button>
+        </div>
+        <div class="table-wrap">
+          <table class="item-table">
+            <thead><tr><th scope="col">Item</th><th scope="col">Quantity</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody id="inventory-rows"></tbody>
+          </table>
+        </div>
+        <div class="inventory-footer">
+          <div class="slot-meter"><span id="slot-count">5 / 30 slots used</span><progress id="slot-progress" max="30" value="5" aria-label="Item Box slots used"></progress></div>
+          <button class="text-button" id="reset-items" type="button" data-icon="undo">Reset items</button>
+        </div>
+      </section>
+
+      <aside class="editor-aside">
+        <section class="panel flag-panel" aria-labelledby="flags-title">
+          <div class="panel-heading">
+            <span class="tile flag-tile" data-icon="sliders"></span>
+            <div class="heading-copy"><h2 id="flags-title">Game Flags</h2><p id="flags-description">Set which tools unlock at the start.</p></div>
+          </div>
+          <div class="flag-list">
+            <div class="flag-row">
+              <span class="tile feature-tile vial-tile" data-icon="vial"></span>
+              <div class="flag-copy"><label for="flag-vial">Poké Vial</label><p>Heal your party on the go.</p></div>
+              <input class="switch" id="flag-vial" type="checkbox" role="switch" checked>
+            </div>
+            <div class="flag-row" id="charges-row">
+              <span class="tile feature-tile charge-tile" data-icon="zap"></span>
+              <div class="flag-copy"><label for="vial-charges">Vial charges</label><p>Uses before your next refill.</p></div>
+              <select id="vial-charges" aria-label="Poké Vial charges">
+                <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option selected>6</option>
+              </select>
+            </div>
+            <div class="flag-row">
+              <span class="tile feature-tile time-tile" data-icon="clock"></span>
+              <div class="flag-copy"><label for="flag-time">Time Changer</label><p>Change the in-game time of day.</p></div>
+              <input class="switch" id="flag-time" type="checkbox" role="switch">
+            </div>
+          </div>
+        </section>
+
+        <section class="panel presets" aria-labelledby="presets-title">
+          <div class="panel-heading">
+            <span class="tile preset-tile" data-icon="zap"></span>
+            <div class="heading-copy"><h2 id="presets-title">Quick Kits</h2><p>Add a bundle to your Item Box.</p></div>
+          </div>
+          <div class="kit-actions">
+            <button class="button kit-button" type="button" data-kit="catch"><span class="item-image" aria-hidden="true"></span>Catching</button>
+            <button class="button kit-button" type="button" data-kit="train"><span class="item-image" aria-hidden="true"></span>Training</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <footer class="workspace-footer">
+      <span data-icon="lock">Files are processed locally in your browser.</span>
+      <button class="text-button" id="reset-workspace" type="button" data-icon="undo">Reset workspace</button>
+    </footer>
+    <p class="toast" id="status" aria-live="polite" role="status"></p>
+  </main>
+
+  <dialog class="dialog" id="catalog" aria-labelledby="catalog-title">
+    <div class="dialog-heading">
+      <span class="tile item-tile" data-icon="box"></span>
+      <div><h2 id="catalog-title">Item Catalog</h2><p>Choose an item to add to your PC Item Box.</p></div>
+      <button class="icon-button close-dialog" type="button" aria-label="Close catalog" data-icon="close"></button>
+    </div>
+    <div class="catalog-tools">
+      <label class="searchbox" data-icon="search"><span class="sr-only">Search items</span><input id="item-search" type="search" placeholder="Search by item name or ID"></label>
+      <label class="sr-only" for="item-category">Item category</label>
+      <select id="item-category">
+        <option value="">All categories</option>
+        <option>Items</option><option>Held items</option><option>Key items</option><option>Poké Balls</option><option>TMs &amp; HMs</option><option>Berries</option>
+      </select>
+    </div>
+    <div class="catalog-list" id="catalog-list"></div>
+  </dialog>
+
+  <dialog class="dialog guide" id="guide" aria-labelledby="guide-title">
+    <div class="dialog-heading">
+      <span class="tile file-tile" data-icon="book"></span>
+      <div><h2 id="guide-title">Workshop Guide</h2><p>For Pokémon Radical Red 4.1.</p></div>
+      <button class="icon-button close-dialog" type="button" aria-label="Close guide" data-icon="close"></button>
+    </div>
+    <div class="guide-content">
+      <h3>Customize a new game</h3>
+      <p>Use the bundled Radical Red 4.1 ROM or open your own <code>.gba</code>. Set your starting items and flags, then export the ROM and start a new game. Features you leave off can still be unlocked through normal play.</p>
+      <h3>Edit an existing run</h3>
+      <p>Save in-game, close the emulator, and open its <code>.sav</code> or <code>.srm</code> file. Export a copy and use it as the emulator’s battery save. Most emulators expect the save and ROM to share a filename before the extension. Keep the original save as a backup.</p>
+      <h3>Find your items</h3>
+      <p>Items go to the PC Item Box. In-game, use a PC with Item Storage to withdraw them. The box holds 30 stacks of up to 999 items each.</p>
+    </div>
+  </dialog>
+
+  <dialog class="dialog confirm" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-description">
+    <form method="dialog">
+      <div class="dialog-heading">
+        <span class="tile flag-tile" data-icon="undo"></span>
+        <div><h2 id="confirm-title"></h2><p id="confirm-description"></p></div>
+      </div>
+      <div class="confirm-actions">
+        <button class="button" value="cancel" autofocus>Cancel</button>
+        <button class="button primary" value="confirm" id="confirm-action">Continue</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
